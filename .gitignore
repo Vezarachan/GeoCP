@@ -1,0 +1,19 @@
+# Build artifacts
+/dist/
+/build/
+*.egg-info/
+__pycache__/
+*.py[cod]
+
+# Local / private (do not publish)
+/paper/
+/memory/
+/.claude/
+.DS_Store
+
+# Experiment outputs (regenerable)
+/experiments/*.csv
+
+# Environments
+.venv/
+venv/

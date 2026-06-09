@@ -1,0 +1,60 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "geocp"
+dynamic = ["version"]
+description = "GeoConformal Prediction: finite-sample-valid weighted and Bayesian conformal prediction with spatial / localized weights"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Xiayin Lou", email = "xiayin.lou@tum.de" }]
+keywords = [
+    "conformal prediction",
+    "uncertainty quantification",
+    "spatial statistics",
+    "covariate shift",
+    "geospatial",
+    "Bayesian",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Scientific/Engineering :: GIS",
+    "Typing :: Typed",
+]
+dependencies = ["numpy>=1.22"]
+
+[project.optional-dependencies]
+# k-NN and adaptive-bandwidth spatial weights need scikit-learn (lazy-imported).
+spatial = ["scikit-learn>=1.0"]
+dev = [
+    "scikit-learn>=1.0",
+    "pandas",
+    "matplotlib",
+    "build",
+    "twine",
+]
+
+[project.urls]
+Homepage = "https://github.com/Vezarachan/GeoCP"
+Repository = "https://github.com/Vezarachan/GeoCP"
+Issues = "https://github.com/Vezarachan/GeoCP/issues"
+
+[tool.hatch.version]
+path = "geocp/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["geocp"]
+
+[tool.hatch.build.targets.sdist]
+include = ["geocp", "README.md", "LICENSE", "CHANGELOG.md", "pyproject.toml"]
