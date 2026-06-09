@@ -1,67 +1,73 @@
-# geocp — GeoConformal Prediction
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
+[![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=fff)](#)
+[![PyPI](https://img.shields.io/badge/PyPI-geocp-3775A9?logo=pypi&logoColor=fff)](https://pypi.org/project/geocp/)
 
-Finite-sample-valid **weighted** and **Bayesian** conformal prediction with
-spatial / localized weights. A single framework that instantiates standard CP,
-weighted CP under covariate shift (Tibshirani et al. 2019), GeoConformal
-Prediction (GeoCP), its Bayesian variant (GeoBCP), and localized/k-NN CP — by
-plugging in different weight functions.
+# GeoConformal Prediction (GeoCP)
 
-## Why this package
+A powerful, **model-agnostic** tool to measure the spatially varying uncertainty
+of machine learning models. GeoCP attaches a distribution-free prediction
+interval to every location, reweighting calibration residuals toward the test
+point with a spatial kernel.
 
-Localized conformal methods reweight the calibration scores toward the test
-point (e.g. with a spatial kernel). The valid threshold is the `1 - α` quantile
-of
-
-```
-Σ_i p_i(x) · δ_{S_i}   +   p_{n+1}(x) · δ_{+∞}
-p_i(x)     = w(X_i) / (Σ_j w(X_j) + w(x))
-p_{n+1}(x) = w(x)   / (Σ_j w(X_j) + w(x))
-```
-
-The unobserved test point contributes its **own atom at +∞** with weight `w(x)`
-(Tibshirani, Barber, Candès & Ramdas, *Conformal Prediction Under Covariate
-Shift*, NeurIPS 2019). Dropping that atom — as naive weighted/GeoCP
-implementations do — silently breaks the finite-sample guarantee and
-**undercovers when the calibration set is small or the test point sits in a
-sparsely-covered region**. `geocp` includes the atom by default, so coverage is
-restored; where local support is genuinely insufficient the interval becomes
-`+∞` (honest abstention) rather than quietly undercovering.
+This release adds the **finite-sample correctness fix** that the original
+implementation was missing: following Tibshirani et al. (2019), the unobserved
+test point contributes its own atom at `+∞` with weight `w(x)`. Without it,
+spatial/weighted conformal prediction **undercovers when the calibration set is
+small or the test point sits in a sparsely sampled region**; with it, coverage
+is restored (and where local support is genuinely insufficient the interval
+becomes `+∞` — an honest abstention rather than silent undercoverage).
 
 ## Install
 
 ```bash
 pip install geocp              # core (numpy only)
-pip install "geocp[spatial]"   # + scikit-learn, for k-NN / adaptive-bandwidth weights
+pip install "geocp[spatial]"   # + scikit-learn (k-NN / adaptive-bandwidth weights)
 ```
 
-## Quick start
+## Usage — regression / interpolation
 
 ```python
-import numpy as np
-from geocp import GeoConformalPrediction
-from geocp.weights import spatial_kernel_weights
+from geocp import GeoConformalRegressor
+from xgboost import XGBRegressor
+from sklearn.model_selection import train_test_split
 
-# model.predict: features -> prediction;  coords: (n, 2) lon/lat or projected xy
-weight_fn = spatial_kernel_weights(coord_calib, bandwidth=0.15)
-geo = GeoConformalPrediction(model.predict, x_calib, y_calib, weight_fn,
-                             miscoverage_level=0.1)            # 90% coverage
+X_train, X_temp, y_train, y_temp, loc_train, loc_temp = train_test_split(X, y, loc, train_size=0.8, random_state=42)
+X_calib, X_test, y_calib, y_test, loc_calib, loc_test = train_test_split(X_temp, y_temp, loc_temp, train_size=0.5, random_state=42)
 
-# point-estimate GeoCP (pass coordinates as the test argument for spatial weights)
-res = geo.conformalize(coord_test, y_test)
-print(res.coverage, res.mean_width_finite, res.frac_infinite)
+model = XGBRegressor(n_estimators=500, max_depth=3).fit(X_train.values, y_train.values)
 
-# Bayesian GeoCP (GeoBCP): posterior over the threshold, HPD at confidence beta
-bres = geo.bayesian_conformalize(coord_test, y_test, beta=0.9)
-print(bres.coverage, bres.mean_n_eff, bres.summary())
+geocp_regressor = GeoConformalRegressor(
+    predict_f=model.predict,
+    x_calib=X_calib.values, y_calib=y_calib.values, coord_calib=loc_calib.values,
+    bandwidth=0.15, miscoverage_level=0.1,           # 90% target coverage
+)
+
+results = geocp_regressor.geo_conformalize(X_test.values, y_test.values, loc_test.values)
+print(results.coverage, results.mean_width_finite, results.frac_infinite)
 ```
 
-To reproduce the old (invalid) behavior for ablations, pass
-`include_test_atom=False`.
+`results` is a `GeoCPResults`: per-point `lower_bound` / `upper_bound` /
+`uncertainty`, plus `coverage`, `mean_width_finite`, and `frac_infinite`.
 
-## Weight functions
+### Bayesian GeoCP (GeoBCP)
 
-`geocp.weights` provides factories returning a `WeightFunction` (callable, and
-carrying the exact test self-weight `w(x)`):
+Put a posterior over the threshold and report an HPD interval at confidence
+`beta`; `n_eff` / `posterior_std` / `prob_infinite` quantify how much local data
+supports each location:
+
+```python
+res = geocp_regressor.geo_conformalize(X_test.values, y_test.values, loc_test.values,
+                                       bayesian=True, beta=0.9, num_mc=1000)
+print(res.coverage, res.mean_n_eff, res.summary())
+```
+
+Pass `adaptive=True` (with `k=`) for a k-NN adaptive-bandwidth kernel.
+
+## Advanced — arbitrary weight schemes
+
+The high-level regressor is a thin layer over `GeoConformalPrediction`, which
+accepts any weight function. `geocp.weights` provides factories returning a
+`WeightFunction` that also carries the exact test self-weight `w(x)`:
 
 | factory | method | self-weight `w(x)` |
 |---|---|---|
@@ -72,15 +78,19 @@ carrying the exact test self-weight `w(x)`):
 | `uniform_weights` | standard split CP / BQ-CP | `1` |
 | `rbf_feature_weights` | RBF kernel in feature space | `K(0)=1` |
 
-With `uniform_weights`, `geocp` reduces **exactly** to standard split conformal
-prediction (including a `+∞` interval when `⌈(1-α)(n+1)⌉ > n`).
+```python
+from geocp import GeoConformalPrediction
+from geocp.weights import spatial_kernel_weights
 
-## Result object
+weight_fn = spatial_kernel_weights(loc_calib, bandwidth=0.15)
+geo = GeoConformalPrediction(model.predict, X_calib, y_calib, weight_fn, miscoverage_level=0.1)
+res = geo.conformalize(X_test, y_test, coord_test=loc_test)          # point estimate
+bres = geo.bayesian_conformalize(X_test, y_test, coord_test=loc_test, beta=0.9)
+```
 
-`GeoCPResults` exposes `coverage`, `mean_width`, `mean_width_finite`,
-`frac_infinite`, and — for the Bayesian path — `posterior_mean`,
-`posterior_std`, `n_eff`, `posterior_samples`, `prob_infinite`, plus a
-`.summary()` dict.
+With `uniform_weights`, GeoCP reduces **exactly** to standard split conformal
+prediction: the threshold is the order statistic at rank `⌈(1-α)(n+1)⌉`
+(and `+∞` when that rank exceeds `n`).
 
 ## Validation (small-sample, King County house sales)
 
@@ -94,15 +104,29 @@ over random splits:
 | 320 | 0.898 | 0.939 | 0.975 |
 
 The legacy method undercovers throughout (worse as `n` shrinks); the corrected
-method holds `≥ 0.90`. See `experiments/`.
+method holds `≥ 0.90`. Reproduce with `experiments/kingcounty_smalln.py`.
+
+## Citation
+
+```bibtex
+@article{lou2025geoconformal,
+  title={GeoConformal Prediction: a model-agnostic framework for measuring the uncertainty of spatial prediction},
+  author={Lou, Xiayin and Luo, Peng and Meng, Liqiu},
+  journal={Annals of the American Association of Geographers},
+  pages={1--28},
+  year={2025},
+  publisher={Taylor \& Francis}
+}
+```
 
 ## References
 
+- Lou, Luo & Meng (2025). *GeoConformal Prediction: a model-agnostic framework
+  for measuring the uncertainty of spatial prediction.* Annals of the AAG.
 - Tibshirani, Barber, Candès & Ramdas (2019). *Conformal Prediction Under
   Covariate Shift.* NeurIPS.
 - Snell & Griffiths (2025). *Conformal Prediction as Bayesian Quadrature.* ICML.
 - Guan (2023). *Localized Conformal Prediction.* Biometrika.
-- Lou et al. (2025). *GeoConformal Prediction.*
 
 ## Links
 

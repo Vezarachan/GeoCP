@@ -31,6 +31,7 @@ from .core import (
     LocalizedBayesianCP,        # deprecated alias
     abs_nonconformity_score,
 )
+from .estimators import GeoConformalRegressor
 from .results import GeoCPResults, LBCPResults  # LBCPResults: deprecated alias
 from .utils import (
     effective_sample_size,
@@ -44,6 +45,7 @@ __version__ = "0.1.0"
 
 __all__ = [
     "GeoConformalPrediction",
+    "GeoConformalRegressor",
     "GeoCPResults",
     "WeightFunction",
     "abs_nonconformity_score",
